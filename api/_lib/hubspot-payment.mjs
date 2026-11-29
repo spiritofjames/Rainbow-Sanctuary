@@ -80,15 +80,18 @@ export function toHubSpotPurchaseProperties(stripeEvent, ownerId, { allowLive = 
   const privateDetails = variant.policy === "private-session"
     ? ` Appointment not yet scheduled. Match the application by email, review consent and contact details, then contact the customer to agree a time.${karmaApplicationReference(stripeEvent.data?.object?.client_reference_id) ? ` Application reference: ${karmaApplicationReference(stripeEvent.data.object.client_reference_id)}.` : ""}`
     : "";
+  // These are the portal's existing dropdown values. The exact offer name and
+  // payment reference remain in enquiry_details for staff follow-up.
+  const privateHealing = isPrivateHealingWebhookPayment(stripeEvent);
   return {
-    area_of_interest: variant.policy === "private-session" ? "Private healing" : (["group-healing", "regeneration-maintenance", "kids-weekly-practice"].includes(variant.policy) ? "Group healing" : "Program guidance"),
+    area_of_interest: variant.policy === "private-session" ? "Other" : (["group-healing", "regeneration-maintenance", "kids-weekly-practice"].includes(variant.policy) ? "Group healing" : "Program guidance"),
     email: handoff.customer.email,
     enquiry_details: `Payment received for ${variant.name}. Paid USD ${(handoff.amountMinor / 100).toFixed(2)}. Reference: ${handoff.bookingReference}. Financial authority: Stripe and the private Rainbow CRM.${childDetails}${privateDetails}`,
     firstname,
     hubspot_owner_id: ownerId,
     lastname,
     lifecyclestage: "customer",
-    program_or_offering: variant.offer.name,
+    program_or_offering: privateHealing ? "Other / Not sure yet" : variant.offer.name,
     ...(handoff.customer.whatsapp || handoff.customer.phone ? { phone: handoff.customer.whatsapp || handoff.customer.phone } : {}),
     ...(handoff.customer.whatsapp ? { hs_whatsapp_phone_number: handoff.customer.whatsapp } : {})
   };

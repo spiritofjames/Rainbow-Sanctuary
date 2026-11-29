@@ -42,8 +42,9 @@ test("a paid $500 Private Healing link checkout without metadata reaches the cor
     assert.equal(input.idProperty, "email");
     assert.equal(input.id, "participant@example.com");
     assert.equal(input.properties.hubspot_owner_id, "123");
-    assert.equal(input.properties.program_or_offering, "Private Healing");
-    assert.equal(input.properties.area_of_interest, "Private healing");
+    assert.equal(input.properties.program_or_offering, "Other / Not sure yet");
+    assert.equal(input.properties.area_of_interest, "Other");
+    assert.match(input.properties.enquiry_details, /Payment received for Private Healing/);
     assert.match(input.properties.enquiry_details, /Paid USD 500\.00/);
     assert.match(input.properties.enquiry_details, /Appointment not yet scheduled/);
     return { ok: true, status: 200, json: async () => ({ results: [{ id: "42001" }] }) };
@@ -114,7 +115,7 @@ test("signed Private Healing delivery acknowledges only after the real CRM hando
   t.mock.method(globalThis, "fetch", async (url, options) => {
     seen.push(new URL(url).hostname);
     assert.equal(new URL(url).hostname, "api.hubapi.com");
-    assert.equal(JSON.parse(options.body).inputs[0].properties.program_or_offering, "Private Healing");
+    assert.equal(JSON.parse(options.body).inputs[0].properties.program_or_offering, "Other / Not sure yet");
     return { ok: hubspotAvailable, status: hubspotAvailable ? 200 : 503, json: async () => ({ results: [{ id: "42001" }] }) };
   });
   const request = async (signatureValid = true) => {
