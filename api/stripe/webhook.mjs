@@ -5,7 +5,7 @@ import { sendPurchaseConfirmation } from "../_lib/group-healing-booking-email.mj
 import { mirrorHubSpotPurchase } from "../_lib/hubspot-payment.mjs";
 import { attemptPurchaseOperationsNotification } from "../_lib/operations-notification.mjs";
 import { isOptionalContributionSession } from "../_lib/optional-contribution.mjs";
-import { hydrateStaffPaymentLinkEvent, isPrivateHealingWebhookPayment } from "../_lib/staff-payment-links.mjs";
+import { hydrateStaffPaymentLinkEvent, isMaintenanceOneoffWebhookPayment, isPrivateHealingWebhookPayment } from "../_lib/staff-payment-links.mjs";
 import { addKidsWeeklyPracticeGuardian } from "../_lib/kids-weekly-practice-calendar.mjs";
 
 export const config = {
@@ -37,19 +37,20 @@ export default async function handler(request, response) {
   }
 
   try {
-    const governedEvent = hydrateStaffPaymentLinkEvent(event, process.env, { privateHealingWebhook: true });
+    const governedEvent = hydrateStaffPaymentLinkEvent(event, process.env, { privateHealingWebhook: true, maintenanceOneoffWebhook: true });
     const privateHealingPayment = isPrivateHealingWebhookPayment(governedEvent);
+    const maintenanceOneoffPayment = isMaintenanceOneoffWebhookPayment(governedEvent);
     let delivery = { forwarded: false, ignored: true, reason: "not-applicable" };
     let bookingEmail = { sent: false, reason: "not-applicable" };
     let calendarEnrolment = { enabled: false, reason: "not-applicable" };
     if (
       ["checkout.session.completed", "checkout.session.async_payment_succeeded"].includes(event.type) &&
       !isInternalPaymentTest(governedEvent) &&
-      (privateHealingPayment || !isOptionalContributionSession(governedEvent?.data?.object, process.env))
+      (privateHealingPayment || maintenanceOneoffPayment || !isOptionalContributionSession(governedEvent?.data?.object, process.env))
     ) {
       const hubspot = await mirrorHubSpotPurchase(governedEvent, process.env);
-      if ((privateHealingPayment || governedEvent.data?.object?.metadata?.offer_key === "personal-karma-reconciliation") && hubspot.enabled !== true) {
-        throw new Error("The private-session HubSpot payment handoff is not enabled.");
+      if ((privateHealingPayment || maintenanceOneoffPayment || governedEvent.data?.object?.metadata?.offer_key === "personal-karma-reconciliation") && hubspot.enabled !== true) {
+        throw new Error("The required HubSpot payment handoff is not enabled.");
       }
       await attemptPurchaseOperationsNotification(governedEvent, hubspot, process.env);
 
@@ -73,8 +74,8 @@ export default async function handler(request, response) {
           calendarEnrolment = { enabled: true, added: false, reason: "failed" };
         }
       }
-      if (privateHealingPayment) {
-        bookingEmail = { sent: false, reason: "manual-private-healing-follow-up" };
+      if (privateHealingPayment || maintenanceOneoffPayment) {
+        bookingEmail = { sent: false, reason: privateHealingPayment ? "manual-private-healing-follow-up" : "manual-maintenance-dates-follow-up" };
       } else {
         try {
           bookingEmail = await sendPurchaseConfirmation(governedEvent, process.env);
@@ -89,9 +90,9 @@ export default async function handler(request, response) {
         }
       }
     }
-    if (privateHealingPayment) {
-      // This staff-only payment is not in the legacy gateway's public catalogue.
-      delivery = { forwarded: false, ignored: true, reason: "private-healing-hubspot-only" };
+    if (privateHealingPayment || maintenanceOneoffPayment) {
+      // These exact Payment Links have no corresponding legacy gateway offer.
+      delivery = { forwarded: false, ignored: true, reason: privateHealingPayment ? "private-healing-hubspot-only" : "maintenance-oneoff-hubspot-only" };
     } else {
       try {
         // The legacy gateway is a secondary mirror. HubSpot has already received
