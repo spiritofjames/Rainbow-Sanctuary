@@ -1,5 +1,5 @@
 import { checkoutAmountMatchesApprovedPrice, crmPaymentHandoff, isInternalPaymentTest, livePaymentProcessingAllowed } from "./webhook-delivery.mjs";
-import { isPrivateHealingWebhookPayment, resolvePaymentHandoffOffer } from "./staff-payment-links.mjs";
+import { isMaintenanceOneoffWebhookPayment, isPrivateHealingWebhookPayment, resolvePaymentHandoffOffer } from "./staff-payment-links.mjs";
 import { karmaApplicationReference } from "./karma-booking.mjs";
 
 const HUBSPOT_API_ORIGIN = "https://api.hubapi.com";
@@ -80,13 +80,16 @@ export function toHubSpotPurchaseProperties(stripeEvent, ownerId, { allowLive = 
   const privateDetails = variant.policy === "private-session"
     ? ` Appointment not yet scheduled. Match the application by email, review consent and contact details, then contact the customer to agree a time.${karmaApplicationReference(stripeEvent.data?.object?.client_reference_id) ? ` Application reference: ${karmaApplicationReference(stripeEvent.data.object.client_reference_id)}.` : ""}`
     : "";
+  const maintenanceDetails = variant.policy === "regeneration-maintenance-oneoff"
+    ? " One-off payment for two remote collective sessions in one month; no automatic renewal. Contact the participant to confirm current session dates."
+    : "";
   // These are the portal's existing dropdown values. The exact offer name and
   // payment reference remain in enquiry_details for staff follow-up.
   const privateHealing = isPrivateHealingWebhookPayment(stripeEvent);
   return {
-    area_of_interest: variant.policy === "private-session" ? "Other" : (["group-healing", "regeneration-maintenance", "kids-weekly-practice"].includes(variant.policy) ? "Group healing" : "Program guidance"),
+    area_of_interest: variant.policy === "private-session" ? "Other" : (["group-healing", "regeneration-maintenance", "regeneration-maintenance-oneoff", "kids-weekly-practice"].includes(variant.policy) ? "Group healing" : "Program guidance"),
     email: handoff.customer.email,
-    enquiry_details: `Payment received for ${variant.name}. Paid USD ${(handoff.amountMinor / 100).toFixed(2)}. Reference: ${handoff.bookingReference}. Financial authority: Stripe and the private Rainbow CRM.${childDetails}${privateDetails}`,
+    enquiry_details: `Payment received for ${variant.name}. Paid USD ${(handoff.amountMinor / 100).toFixed(2)}. Reference: ${handoff.bookingReference}. Financial authority: Stripe and the private Rainbow CRM.${childDetails}${privateDetails}${maintenanceDetails}`,
     firstname,
     hubspot_owner_id: ownerId,
     lastname,
@@ -109,7 +112,7 @@ export async function mirrorHubSpotPurchase(stripeEvent, environment, fetchImple
   try {
     contactId = await upsertContact(properties, stripeEvent.id, token, fetchImplementation);
   } catch (error) {
-    if (isPrivateHealingWebhookPayment(stripeEvent)) throw error;
+    if (isPrivateHealingWebhookPayment(stripeEvent) || isMaintenanceOneoffWebhookPayment(stripeEvent)) throw error;
     // Portal-specific fields can be missing or differently typed. A paid
     // participant must still be captured using only HubSpot native fields.
     fallbackUsed = true;
@@ -118,6 +121,9 @@ export async function mirrorHubSpotPurchase(stripeEvent, environment, fetchImple
   // classification and manual scheduling instruction. Keep this case retryable.
   if (!contactId && isPrivateHealingWebhookPayment(stripeEvent)) {
     throw new Error("Private Healing payment was not recorded on a HubSpot contact.");
+  }
+  if (!contactId && isMaintenanceOneoffWebhookPayment(stripeEvent)) {
+    throw new Error("Maintenance payment was not recorded on a HubSpot contact.");
   }
   if (!contactId) {
     fallbackUsed = true;
