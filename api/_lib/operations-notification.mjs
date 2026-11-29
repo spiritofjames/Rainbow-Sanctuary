@@ -240,6 +240,9 @@ export function purchaseOperationsMessage(stripeEvent, hubspot, environment) {
       ...(offer.policy === "private-session" ? [
         "Appointment action required: match the private application by email and its application reference when supplied, check the consented contact details, and contact the customer to arrange a suitable time. Payment alone does not confirm an appointment.",
         handoff.customer.whatsapp ? "A WhatsApp number was captured at checkout. Verify follow-up consent in the application before messaging." : "WhatsApp was not captured at checkout. Check the matched application; if it is absent, contact the customer by email to complete intake. Do not assume another phone number is WhatsApp."
+      ] : []),
+      ...(offer.policy === "regeneration-maintenance-oneoff" ? [
+        "This USD 110 one-off payment covers two remote collective sessions in one month and does not renew. Contact the participant to confirm the current session dates; this payment does not enrol them in the earlier weekly opening cycle."
       ] : [])
     ],
     details: [
@@ -253,7 +256,7 @@ export function purchaseOperationsMessage(stripeEvent, hubspot, environment) {
   return {
     html: emailHtml(content),
     identity: "bookings",
-    idempotencyKey: offer.policy === "private-session"
+    idempotencyKey: ["private-session", "regeneration-maintenance-oneoff"].includes(offer.policy)
       ? `stripe-checkout:${handoff.bookingReference}:operations`
       : `stripe:${handoff.stripeEventId}:operations`,
     subject: `Payment received — ${offer.name}`,
